@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>منصة فيوتشر التعليمية - لوحة تحكم الإدارة</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Admin Login -->
+  <section id="admin-login-screen" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-logo-box">
+        <img src="assets/logo.webp" alt="Future Center" class="brand-logo-lg" />
+      </div>
+      <h1 class="auth-title">لوحة تحكم الإدارة</h1>
+      <p class="auth-subtitle">منصة فيوتشر التعليمية — إدارة المدرسين والطلاب والطلبات</p>
+      <div id="admin-login-alert" class="alert alert-error hidden"></div>
+      <form id="admin-login-form" class="auth-form">
+        <div class="form-group">
+          <label>اسم المستخدم</label>
+          <input type="text" id="admin-username" value="اسم المستخدم" required />
+        </div>
+        <div class="form-group">
+          <label>كلمة المرور</label>
+          <input type="password" id="admin-password" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-gold btn-full">دخول الإدارة</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Admin Dashboard Shell -->
+  <div id="admin-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="assets/logo.webp" alt="Future" class="brand-logo-sm" />
+        <div>
+          <h2>إدارة فيوتشر</h2>
+          <span class="badge-admin">Admin Console</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button type="button" class="nav-item active" data-view="orders">
+          <span>طلبات الشراء</span>
+          <span id="pending-badge" class="count-badge hidden">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="teachers">
+          <span>المدرسين والكورسات</span>
+        </button>
+        <button type="button" class="nav-item" data-view="students">
+          <span>إدارة الطلاب</span>
+        </button>
+        <button type="button" class="nav-item" data-view="support">
+          <span>مركز الدعم الفني (HWID)</span>
+        </button>
+      </nav>
+
+      <button type="button" id="admin-logout-btn" class="btn btn-outline-danger btn-full">تسجيل الخروج</button>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <h2 id="admin-page-title">طلبات شراء الكورسات</h2>
+        <div id="stats-bar" class="stats-bar"></div>
+      </header>
+
+      <!-- View 1: Orders & Approvals -->
+      <section id="view-orders" class="view-section">
+        <div class="filter-bar">
+          <button type="button" class="btn btn-gold" data-order-status="pending">الطلبات المعلقة</button>
+          <button type="button" class="btn btn-ghost" data-order-status="approved">المقبولة</button>
+          <button type="button" class="btn btn-ghost" data-order-status="rejected">المرفوضة</button>
+          <button type="button" class="btn btn-ghost" data-order-status="">الكل</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>الطالب</th>
+                <th>رقم الهاتف</th>
+                <th>المدرس</th>
+                <th>الكورس المطلوب</th>
+                <th>السعر</th>
+                <th>التاريخ</th>
+                <th>الحالة</th>
+                <th>الإجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="orders-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- View 2: Teachers -> Courses -> Course 4-Tab Workspace -->
+      <section id="view-teachers" class="view-section hidden">
+        <!-- Level 1: Teachers List & Add/Edit Teacher -->
+        <div id="teachers-level">
+          <div class="panel" style="margin-bottom: 20px;">
+            <h3>إضافة / تعديل مدرس</h3>
+            <form id="teacher-form" class="lesson-upload-grid">
+              <input type="hidden" id="teacher-id" />
+              <input type="text" id="teacher-name" placeholder="اسم المدرس" required />
+              <input type="text" id="teacher-subject" placeholder="التخصص / المادة" required />
+              <input type="text" id="teacher-avatar" placeholder="رابط الصورة (اختياري)" />
+              <input type="text" id="teacher-bio" placeholder="نبذة مختصرة عن المدرس" />
+              <div style="display:flex; gap:8px;">
+                <button type="submit" class="btn btn-gold">حفظ المدرس</button>
+                <button type="button" id="reset-teacher-form" class="btn btn-ghost">مسح</button>
+              </div>
+            </form>
+          </div>
+          <div id="teachers-list-admin" class="cards-grid"></div>
+        </div>
+
+        <!-- Level 2: Selected Teacher's Courses -->
+        <div id="teacher-workspace" class="hidden">
+          <button type="button" id="back-to-teachers-admin" class="btn btn-ghost" style="margin-bottom: 14px;">→ العودة إلى المدرسين</button>
+          <div id="admin-teacher-banner" class="panel" style="margin-bottom: 18px;"></div>
+
+          <div class="panel" style="margin-bottom: 20px;">
+            <h3>إضافة كورس جديد لهذا المدرس</h3>
+            <form id="course-form" class="lesson-upload-grid">
+              <input type="text" id="course-title" placeholder="عنوان الكورس" required />
+              <input type="number" id="course-price" placeholder="السعر (ج.م)" min="0" step="0.5" required />
+              <input type="text" id="course-desc" placeholder="وصف الكورس" />
+              <button type="submit" class="btn btn-emerald">إنشاء الكورس</button>
+            </form>
+          </div>
+
+          <div id="teacher-courses-admin" class="cards-grid"></div>
+        </div>
+
+        <!-- Level 3: Selected Course 4-Tab Workspace -->
+        <div id="course-workspace" class="hidden">
+          <button type="button" id="back-to-teacher-courses" class="btn btn-ghost" style="margin-bottom: 14px;">→ العودة إلى كورسات المدرس</button>
+          <div id="admin-course-banner" class="panel" style="margin-bottom: 16px;"></div>
+
+          <div class="course-tabs">
+            <button type="button" class="course-tab-btn active" data-course-tab="content">رفع المحتوى والروابط</button>
+            <button type="button" class="course-tab-btn" data-course-tab="enrolled">الطلاب المشتركين (<span id="cnt-enrolled">0</span>)</button>
+            <button type="button" class="course-tab-btn" data-course-tab="requests">الطلبات (<span id="cnt-requests">0</span>)</button>
+            <button type="button" class="course-tab-btn" data-course-tab="banned">الطلاب المحظورين (<span id="cnt-banned">0</span>)</button>
+          </div>
+
+          <!-- Tab 1: Upload Content / Add Links -->
+          <div id="course-tab-content" class="course-tab-pane">
+            <div class="panel" style="margin-bottom: 18px;">
+              <h3>إضافة محاضرة جديدة (ملفات أو روابط مباشرة)</h3>
+              <form id="lesson-form" class="lesson-upload-grid">
+                <input type="text" id="lesson-title" placeholder="عنوان المحاضرة" required />
+                <input type="number" id="lesson-order" placeholder="الترتيب" value="1" min="1" />
+                <input type="text" id="lesson-desc" placeholder="وصف مختصر (اختياري)" />
+                <input type="url" id="lesson-video-url" placeholder="رابط المشاهدة المباشر (اختياري)" />
+                <input type="url" id="lesson-download-url" placeholder="رابط التحميل المباشر (اختياري)" />
+                <input type="url" id="lesson-pdf-url" placeholder="رابط ملف PDF خارجي (اختياري)" />
+                <label class="file-label">
+                  أو رفع ملف فيديو من الجهاز:
+                  <input type="file" id="lesson-video" accept="video/*" />
+                </label>
+                <label class="file-label">
+                  أو رفع ملف PDF من الجهاز:
+                  <input type="file" id="lesson-pdf" accept="application/pdf" />
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="lesson-encrypt-upload" />
+                  تشفير مسبق قبل الرفع
+                </label>
+                <button type="submit" class="btn btn-blue">حفظ وإضافة المحاضرة</button>
+              </form>
+            </div>
+            <div id="course-lessons-list" class="cards-grid"></div>
+          </div>
+
+          <!-- Tab 2: Enrolled Students -->
+          <div id="course-tab-enrolled" class="course-tab-pane hidden">
+            <div id="course-enrolled-list" class="cards-grid"></div>
+          </div>
+
+          <!-- Tab 3: Course Purchase Requests -->
+          <div id="course-tab-requests" class="course-tab-pane hidden">
+            <div id="course-requests-list" class="cards-grid"></div>
+          </div>
+
+          <!-- Tab 4: Banned Students -->
+          <div id="course-tab-banned" class="course-tab-pane hidden">
+            <div id="course-banned-list" class="cards-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 3: Students Management -->
+      <section id="view-students" class="view-section hidden">
+        <div class="search-bar">
+          <input type="text" id="student-search-input" placeholder="ابحث بالاسم أو رقم الهاتف أو كود الطالب (FUT-...)..." />
+          <button type="button" id="student-search-btn" class="btn btn-gold">بحث</button>
+        </div>
+        <div id="students-list-admin" class="cards-grid"></div>
+      </section>
+
+      <!-- View 4: Support & HWID Troubleshooting Panel -->
+      <section id="view-support" class="view-section hidden">
+        <div class="search-bar">
+          <input type="text" id="support-search-input" placeholder="ابحث عن الطالب بالاسم أو الهاتف أو الكود لحل مشكلته..." />
+          <button type="button" id="support-search-btn" class="btn btn-blue">بحث في الدعم</button>
+        </div>
+        <div id="support-students-list" class="cards-grid"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Rejection Reason Modal -->
+  <div id="reject-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>رفض طلب الشراء</h3>
+      <p style="color:var(--text-secondary); margin: 8px 0 14px;">اكتب سبب الرفض ليظهر للطالب:</p>
+      <textarea id="reject-reason-input" placeholder="مثال: لم يتم استلام التحويل بعد..."></textarea>
+      <div style="display:flex; gap:10px; margin-top:14px;">
+        <button type="button" id="confirm-reject-btn" class="btn btn-outline-danger">تأكيد الرفض</button>
+        <button type="button" id="cancel-reject-btn" class="btn btn-ghost">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Password Modal -->
+  <div id="password-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3>تعيين كلمة مرور جديدة للطالب</h3>
+      <p id="pw-student-label" style="color:var(--gold); margin: 8px 0 14px;"></p>
+      <input type="password" id="new-student-pw" placeholder="كلمة المرور الجديدة (6 أحرف على الأقل)" />
+      <div style="display:flex; gap:10px; margin-top:14px;">
+        <button type="button" id="confirm-pw-btn" class="btn btn-gold">حفظ كلمة المرور</button>
+        <button type="button" id="cancel-pw-btn" class="btn btn-ghost">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="app.js"></script>
+  <footer class="app-footer">Developed by Ahmed Hafez</footer>
+</body>
+</html>
