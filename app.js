@@ -10,7 +10,26 @@ const state = {
   selectedCourseId: null,
   activeCourseTab: "content",
   teachersCache: [],
+  lessonsCache: [],
 };
+
+// Escape every value that originates from the API before inserting it into
+// innerHTML. Without this, a malicious student name/course title could execute
+// script inside the admin app and steal the admin token.
+function esc(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function num(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 
 document.addEventListener("DOMContentLoaded", () => {
   bindEvents();
@@ -35,8 +54,10 @@ function bindEvents() {
 
   document.getElementById("course-form").addEventListener("submit", handleCreateCourse);
   document.getElementById("lesson-form").addEventListener("submit", handleUploadLesson);
+  document.getElementById("cancel-lesson-edit").addEventListener("click", resetLessonForm);
 
   document.getElementById("back-to-teachers-admin").addEventListener("click", () => {
+    resetLessonForm();
     state.selectedTeacherId = null;
     state.selectedCourseId = null;
     document.getElementById("teacher-workspace").classList.add("hidden");
@@ -45,6 +66,7 @@ function bindEvents() {
   });
 
   document.getElementById("back-to-teacher-courses").addEventListener("click", () => {
+    resetLessonForm();
     state.selectedCourseId = null;
     document.getElementById("course-workspace").classList.add("hidden");
     document.getElementById("teacher-workspace").classList.remove("hidden");
@@ -100,6 +122,10 @@ function handleDelegatedAdminClick(e) {
   } else if (action === "delete-teacher") deleteTeacher(id);
   else if (action === "open-course") openCourseWorkspace(id);
   else if (action === "delete-course") deleteCourse(id);
+  else if (action === "edit-lesson") {
+    const lesson = state.lessonsCache.find((item) => item.id === id);
+    if (lesson) editLesson(lesson);
+  }
   else if (action === "delete-lesson") deleteLesson(id);
   else if (action === "remove-course-enrollment") removeCourseEnrollment(id, secondaryId);
   else if (action === "ban-student") banStudent(id);
@@ -120,6 +146,14 @@ async function apiFetch(path, options = {}) {
 
   const resp = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await resp.json().catch(() => ({}));
+  if (resp.status === 401 && state.token) {
+    // Session expired or revoked: return to the login screen.
+    state.token = null;
+    localStorage.removeItem("fut_admin_token");
+    clearInterval(state.pollTimer);
+    document.getElementById("admin-shell").classList.add("hidden");
+    document.getElementById("admin-login-screen").classList.remove("hidden");
+  }
   if (!resp.ok) throw new Error(data.error || "حدث خطأ في الاتصال بالسيرفر");
   return data;
 }
@@ -171,14 +205,14 @@ async function refreshStats() {
   try {
     const s = await apiFetch("/admin/stats");
     document.getElementById("stats-bar").innerHTML = `
-      <span class="chip chip-blue">الطلاب: ${s.students_count}</span>
-      <span class="chip chip-emerald">المدرسين: ${s.teachers_count}</span>
-      <span class="chip chip-gold">الكورسات: ${s.courses_count}</span>
-      <span class="chip chip-danger">طلبات معلقة: ${s.pending_requests_count}</span>
+      <span class="chip chip-blue">الطلاب: ${num(s.students_count)}</span>
+      <span class="chip chip-emerald">المدرسين: ${num(s.teachers_count)}</span>
+      <span class="chip chip-gold">الكورسات: ${num(s.courses_count)}</span>
+      <span class="chip chip-danger">طلبات معلقة: ${num(s.pending_requests_count)}</span>
     `;
     const badge = document.getElementById("pending-badge");
-    if (s.pending_requests_count > 0) {
-      badge.textContent = s.pending_requests_count;
+    if (num(s.pending_requests_count) > 0) {
+      badge.textContent = String(num(s.pending_requests_count));
       badge.classList.remove("hidden");
     } else {
       badge.classList.add("hidden");
@@ -227,26 +261,26 @@ async function loadOrders(statusFilter = "pending") {
 
         const actions =
           r.status === "pending"
-            ? `<button type="button" class="btn btn-emerald" data-action="approve-order" data-id="${r.id}">قبول وتفعيل الاشتراك</button>
-               <button type="button" class="btn btn-outline-danger" data-action="open-reject-modal" data-id="${r.id}">رفض</button>`
-            : r.rejection_reason || "—";
+            ? `<button type="button" class="btn btn-emerald" data-action="approve-order" data-id="${num(r.id)}">قبول وتفعيل الاشتراك</button>
+               <button type="button" class="btn btn-outline-danger" data-action="open-reject-modal" data-id="${num(r.id)}">رفض</button>`
+            : esc(r.rejection_reason || "—");
 
         return `
         <tr>
-          <td>#${r.id}</td>
-          <td><strong>${r.student_name}</strong><br><small>${r.student_code || ""}</small></td>
-          <td>${r.student_phone || ""}</td>
-          <td>${r.teacher_name || ""}</td>
-          <td>${r.course_title || ""}</td>
-          <td>${r.course_price || 0} ج.م</td>
-          <td>${new Date(r.created_at).toLocaleDateString("ar-EG")}</td>
+          <td>#${num(r.id)}</td>
+          <td><strong>${esc(r.student_name)}</strong><br><small>${esc(r.student_code || "")}</small></td>
+          <td>${esc(r.student_phone || "")}</td>
+          <td>${esc(r.teacher_name || "")}</td>
+          <td>${esc(r.course_title || "")}</td>
+          <td>${num(r.course_price)} ج.م</td>
+          <td>${esc(new Date(r.created_at).toLocaleDateString("ar-EG"))}</td>
           <td>${statusChip}</td>
           <td style="display:flex; gap:6px;">${actions}</td>
         </tr>`;
       })
       .join("");
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan='9'>${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan='9'>${esc(err.message)}</td></tr>`;
   }
 }
 
@@ -296,14 +330,14 @@ async function loadTeachersAndCourses() {
       .map(
         (t) => `
       <div class="card">
-        <h3>${t.full_name}</h3>
-        <span class="chip chip-gold">${t.subject || ""}</span>
-        <p style="color:var(--text-secondary); font-size:0.88rem;">${t.bio || ""}</p>
-        <small>عدد الكورسات: ${t.courses.length}</small>
+        <h3>${esc(t.full_name)}</h3>
+        <span class="chip chip-gold">${esc(t.subject || "")}</span>
+        <p style="color:var(--text-secondary); font-size:0.88rem;">${esc(t.bio || "")}</p>
+        <small>عدد الكورسات: ${num(t.courses && t.courses.length)}</small>
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:auto;">
-          <button type="button" class="btn btn-gold" data-action="open-teacher" data-id="${t.id}">دخول وكورسات المدرس</button>
-          <button type="button" class="btn btn-blue" data-action="edit-teacher" data-id="${t.id}">تعديل</button>
-          <button type="button" class="btn btn-outline-danger" data-action="delete-teacher" data-id="${t.id}">حذف</button>
+          <button type="button" class="btn btn-gold" data-action="open-teacher" data-id="${num(t.id)}">دخول وكورسات المدرس</button>
+          <button type="button" class="btn btn-blue" data-action="edit-teacher" data-id="${num(t.id)}">تعديل</button>
+          <button type="button" class="btn btn-outline-danger" data-action="delete-teacher" data-id="${num(t.id)}">حذف</button>
         </div>
       </div>`
       )
@@ -326,12 +360,12 @@ async function openAdminTeacher(teacherId) {
     if (!teacher) return;
 
     document.getElementById("admin-teacher-banner").innerHTML = `
-      <h3>${teacher.full_name} — <span style="color:var(--gold)">${teacher.subject || ""}</span></h3>
-      <p style="color:var(--text-secondary); margin-top:4px;">${teacher.bio || ""}</p>
+      <h3>${esc(teacher.full_name)} — <span style="color:var(--gold)">${esc(teacher.subject || "")}</span></h3>
+      <p style="color:var(--text-secondary); margin-top:4px;">${esc(teacher.bio || "")}</p>
     `;
 
     const grid = document.getElementById("teacher-courses-admin");
-    if (!teacher.courses.length) {
+    if (!teacher.courses || !teacher.courses.length) {
       grid.innerHTML = "<p>لا توجد كورسات لهذا المدرس بعد. أضف أول كورس من النموذج أعلاه.</p>";
       return;
     }
@@ -340,16 +374,16 @@ async function openAdminTeacher(teacherId) {
       .map(
         (c) => `
       <div class="card">
-        <h3>${c.title}</h3>
-        <p style="color:var(--text-secondary); font-size:0.86rem;">${c.description || ""}</p>
+        <h3>${esc(c.title)}</h3>
+        <p style="color:var(--text-secondary); font-size:0.86rem;">${esc(c.description || "")}</p>
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-          <span class="chip chip-gold">${c.price} ج.م</span>
-          <span class="chip chip-blue">${c.enrolled_count || 0} طالب مشترك</span>
-          <small>${c.lessons_count} محاضرات</small>
+          <span class="chip chip-gold">${num(c.price)} ج.م</span>
+          <span class="chip chip-blue">${num(c.enrolled_count)} طالب مشترك</span>
+          <small>${num(c.lessons_count)} محاضرات</small>
         </div>
         <div style="display:flex; gap:8px; margin-top:auto;">
-          <button type="button" class="btn btn-emerald" data-action="open-course" data-id="${c.id}">إدارة الكورس والمحتوى والطلاب</button>
-          <button type="button" class="btn btn-outline-danger" data-action="delete-course" data-id="${c.id}">حذف</button>
+          <button type="button" class="btn btn-emerald" data-action="open-course" data-id="${num(c.id)}">إدارة الكورس والمحتوى والطلاب</button>
+          <button type="button" class="btn btn-outline-danger" data-action="delete-course" data-id="${num(c.id)}">حذف</button>
         </div>
       </div>`
       )
@@ -381,6 +415,7 @@ function switchCourseTab(tabName) {
 }
 
 async function openCourseWorkspace(courseId) {
+  if (state.selectedCourseId !== courseId) resetLessonForm();
   state.selectedCourseId = courseId;
   document.getElementById("teacher-workspace").classList.add("hidden");
   document.getElementById("course-workspace").classList.remove("hidden");
@@ -390,29 +425,33 @@ async function openCourseWorkspace(courseId) {
     const data = await apiFetch(`/admin/courses/${courseId}/details`);
     const c = data.course;
     document.getElementById("admin-course-banner").innerHTML = `
-      <h3>${c.title} <span class="chip chip-gold" style="margin-right:8px;">${c.price} ج.م</span></h3>
-      <p style="color:var(--text-secondary); margin-top:4px;">المدرس: ${c.teacher_name || ""}</p>
+      <h3>${esc(c.title)} <span class="chip chip-gold" style="margin-right:8px;">${num(c.price)} ج.م</span></h3>
+      <p style="color:var(--text-secondary); margin-top:4px;">المدرس: ${esc(c.teacher_name || "")}</p>
     `;
 
-    document.getElementById("cnt-enrolled").textContent = data.enrolled_students.length;
-    document.getElementById("cnt-requests").textContent = data.requests.filter((r) => r.status === "pending").length;
-    document.getElementById("cnt-banned").textContent = data.banned_students.length;
+    document.getElementById("cnt-enrolled").textContent = String((data.enrolled_students || []).length);
+    document.getElementById("cnt-requests").textContent = String((data.requests || []).filter((r) => r.status === "pending").length);
+    document.getElementById("cnt-banned").textContent = String((data.banned_students || []).length);
 
     // Tab 1: Lessons
-    document.getElementById("course-lessons-list").innerHTML = data.lessons.length
-      ? data.lessons
+    state.lessonsCache = Array.isArray(data.lessons) ? data.lessons : [];
+    document.getElementById("course-lessons-list").innerHTML = state.lessonsCache.length
+      ? state.lessonsCache
         .map(
           (l) => `
-        <div class="card">
-          <h4>${l.order_index}. ${l.title}</h4>
-          <p style="color:var(--text-secondary); font-size:0.84rem;">${l.description || ""}</p>
+        <div class="card lesson-admin-card">
+          <h4>${num(l.order_index)}. ${esc(l.title)}</h4>
+          <p style="color:var(--text-secondary); font-size:0.84rem;">${esc(l.description || "")}</p>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             ${l.video_url ? `<span class="chip chip-blue">رابط مشاهدة</span>` : ""}
             ${l.download_url ? `<span class="chip chip-emerald">رابط تحميل</span>` : ""}
             ${l.has_video && !l.video_url ? `<span class="chip chip-gold">فيديو مرفوع</span>` : ""}
             ${l.has_pdf ? `<span class="chip chip-emerald">PDF</span>` : ""}
           </div>
-          <button type="button" class="btn btn-outline-danger" style="margin-top:auto;" data-action="delete-lesson" data-id="${l.id}">حذف المحاضرة</button>
+          <div class="lesson-admin-actions">
+            <button type="button" class="btn btn-gold" data-action="edit-lesson" data-id="${num(l.id)}">تعديل المحاضرة</button>
+            <button type="button" class="btn btn-outline-danger" data-action="delete-lesson" data-id="${num(l.id)}">حذف المحاضرة</button>
+          </div>
         </div>`
         )
         .join("")
@@ -425,13 +464,13 @@ async function openCourseWorkspace(courseId) {
           (s) => `
         <div class="card">
           <div style="display:flex; justify-content:space-between;">
-            <strong>${s.full_name}</strong>
-            <span class="chip chip-blue">${s.student_code || ""}</span>
+            <strong>${esc(s.full_name)}</strong>
+            <span class="chip chip-blue">${esc(s.student_code || "")}</span>
           </div>
-          <small style="color:var(--text-secondary)">الهاتف: ${s.phone || "—"}</small>
+          <small style="color:var(--text-secondary)">الهاتف: ${esc(s.phone || "—")}</small>
           <div style="display:flex; gap:8px; margin-top:auto;">
-            <button type="button" class="btn btn-outline-danger" data-action="remove-course-enrollment" data-id="${s.id}" data-secondary-id="${courseId}">إلغاء الاشتراك</button>
-            <button type="button" class="btn btn-gold" data-action="ban-student" data-id="${s.id}">حظر الطالب</button>
+            <button type="button" class="btn btn-outline-danger" data-action="remove-course-enrollment" data-id="${num(s.id)}" data-secondary-id="${num(courseId)}">إلغاء الاشتراك</button>
+            <button type="button" class="btn btn-gold" data-action="ban-student" data-id="${num(s.id)}">حظر الطالب</button>
           </div>
         </div>`
         )
@@ -445,16 +484,16 @@ async function openCourseWorkspace(courseId) {
           (r) => `
         <div class="card">
           <div style="display:flex; justify-content:space-between;">
-            <strong>${r.student_name}</strong>
+            <strong>${esc(r.student_name)}</strong>
             <span class="chip ${r.status === "pending" ? "chip-gold" : r.status === "approved" ? "chip-emerald" : "chip-danger"}">
               ${r.status === "pending" ? "معلق" : r.status === "approved" ? "مقبول" : "مرفوض"}
             </span>
           </div>
-          <small style="color:var(--text-secondary)">الهاتف: ${r.student_phone || "—"} | ${r.student_code || ""}</small>
+          <small style="color:var(--text-secondary)">الهاتف: ${esc(r.student_phone || "—")} | ${esc(r.student_code || "")}</small>
           ${r.status === "pending"
               ? `<div style="display:flex; gap:8px; margin-top:auto;">
-                  <button type="button" class="btn btn-emerald" data-action="approve-course-order" data-id="${r.id}">قبول وتفعيل</button>
-                  <button type="button" class="btn btn-outline-danger" data-action="open-reject-modal" data-id="${r.id}">رفض</button>
+                  <button type="button" class="btn btn-emerald" data-action="approve-course-order" data-id="${num(r.id)}">قبول وتفعيل</button>
+                  <button type="button" class="btn btn-outline-danger" data-action="open-reject-modal" data-id="${num(r.id)}">رفض</button>
                 </div>`
               : ""
             }
@@ -469,10 +508,10 @@ async function openCourseWorkspace(courseId) {
         .map(
           (s) => `
         <div class="card">
-          <strong>${s.full_name} (${s.student_code || ""})</strong>
-          <small style="color:var(--text-secondary)">الهاتف: ${s.phone || "—"}</small>
-          <span class="chip chip-danger">سبب الحظر: ${s.ban_reason || "مخالفة"}</span>
-          <button type="button" class="btn btn-emerald" style="margin-top:auto;" data-action="unban-student" data-id="${s.id}">رفع الحظر</button>
+          <strong>${esc(s.full_name)} (${esc(s.student_code || "")})</strong>
+          <small style="color:var(--text-secondary)">الهاتف: ${esc(s.phone || "—")}</small>
+          <span class="chip chip-danger">سبب الحظر: ${esc(s.ban_reason || "مخالفة")}</span>
+          <button type="button" class="btn btn-emerald" style="margin-top:auto;" data-action="unban-student" data-id="${num(s.id)}">رفع الحظر</button>
         </div>`
         )
         .join("")
@@ -482,11 +521,49 @@ async function openCourseWorkspace(courseId) {
   }
 }
 
+function editLesson(lesson) {
+  document.getElementById("lesson-edit-id").value = String(lesson.id);
+  document.getElementById("lesson-title").value = lesson.title || "";
+  document.getElementById("lesson-order").value = String(lesson.order_index || 1);
+  document.getElementById("lesson-desc").value = lesson.description || "";
+  document.getElementById("lesson-video-url").value = lesson.video_url || "";
+  document.getElementById("lesson-download-url").value = lesson.download_url || "";
+  document.getElementById("lesson-pdf-url").value = lesson.pdf_url || "";
+  document.getElementById("lesson-encrypt-upload").checked = Boolean(lesson.is_encrypted_upload);
+
+  const existingFiles = [];
+  if (lesson.has_video) existingFiles.push(lesson.video_url ? "رابط المشاهدة الحالي محفوظ." : "ملف الفيديو الحالي محفوظ.");
+  if (lesson.has_pdf) existingFiles.push(lesson.pdf_url ? "رابط PDF الحالي محفوظ." : "ملف PDF الحالي محفوظ.");
+  const filesHint = document.getElementById("lesson-current-files");
+  filesHint.textContent = existingFiles.join(" ");
+  filesHint.classList.toggle("hidden", existingFiles.length === 0);
+
+  document.getElementById("lesson-form-heading").textContent = "تعديل بيانات المحاضرة";
+  document.getElementById("lesson-submit-btn").textContent = "حفظ التعديلات";
+  document.getElementById("cancel-lesson-edit").classList.remove("hidden");
+  document.getElementById("lesson-form").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function resetLessonForm() {
+  const form = document.getElementById("lesson-form");
+  if (!form) return;
+  form.reset();
+  document.getElementById("lesson-edit-id").value = "";
+  document.getElementById("lesson-form-heading").textContent = "إضافة محاضرة جديدة (ملفات أو روابط مباشرة)";
+  document.getElementById("lesson-submit-btn").textContent = "حفظ وإضافة المحاضرة";
+  document.getElementById("lesson-submit-btn").disabled = false;
+  document.getElementById("cancel-lesson-edit").classList.add("hidden");
+  const filesHint = document.getElementById("lesson-current-files");
+  filesHint.textContent = "";
+  filesHint.classList.add("hidden");
+}
+
 async function deleteLesson(lessonId) {
   if (!confirm("حذف هذه المحاضرة؟")) return;
   try {
     await apiFetch(`/admin/lessons/${lessonId}`, { method: "DELETE" });
     showToast("تم حذف المحاضرة");
+    if (Number(document.getElementById("lesson-edit-id").value) === lessonId) resetLessonForm();
     openCourseWorkspace(state.selectedCourseId);
   } catch (err) {
     showToast(err.message);
@@ -612,43 +689,57 @@ async function handleUploadLesson(e) {
   const courseId = state.selectedCourseId;
   if (!courseId) return showToast("اختر كورساً أولاً");
 
-  const formData = new FormData();
-  formData.append("title", document.getElementById("lesson-title").value.trim());
-  formData.append("order_index", document.getElementById("lesson-order").value);
-  formData.append("description", document.getElementById("lesson-desc").value.trim());
-  formData.append("video_url", document.getElementById("lesson-video-url").value.trim());
-  formData.append("download_url", document.getElementById("lesson-download-url").value.trim());
-  formData.append("pdf_url", document.getElementById("lesson-pdf-url").value.trim());
-
-  const encryptFlag = document.getElementById("lesson-encrypt-upload").checked;
-  formData.append("is_encrypted_upload", String(encryptFlag));
-
-  const videoInput = document.getElementById("lesson-video");
-  if (videoInput.files[0]) {
-    let videoFile = videoInput.files[0];
-    if (encryptFlag && invoke) {
-      const buf = Array.from(new Uint8Array(await videoFile.arrayBuffer()));
-      const encBytes = await invoke("encrypt_buffer_aes256", {
-        data: buf,
-        secretPassphrase: "FUTURE_ADMIN_UPLOAD_KEY",
-      });
-      videoFile = new File([new Uint8Array(encBytes)], videoFile.name + ".enc");
-    }
-    formData.append("video", videoFile);
-  }
-
-  const pdfInput = document.getElementById("lesson-pdf");
-  if (pdfInput.files[0]) {
-    formData.append("pdf", pdfInput.files[0]);
-  }
-
+  const lessonId = document.getElementById("lesson-edit-id").value;
+  const submitButton = document.getElementById("lesson-submit-btn");
+  submitButton.disabled = true;
+  submitButton.textContent = "جارٍ الحفظ...";
   try {
-    await apiFetch(`/admin/courses/${courseId}/lessons`, { method: "POST", body: formData });
-    showToast("تمت إضافة المحاضرة بنجاح");
-    document.getElementById("lesson-form").reset();
+    const formData = new FormData();
+    formData.append("title", document.getElementById("lesson-title").value.trim());
+    formData.append("order_index", document.getElementById("lesson-order").value);
+    formData.append("description", document.getElementById("lesson-desc").value.trim());
+    formData.append("video_url", document.getElementById("lesson-video-url").value.trim());
+    formData.append("download_url", document.getElementById("lesson-download-url").value.trim());
+    formData.append("pdf_url", document.getElementById("lesson-pdf-url").value.trim());
+
+    const encryptFlag = document.getElementById("lesson-encrypt-upload").checked;
+    formData.append("is_encrypted_upload", String(encryptFlag));
+
+    const videoInput = document.getElementById("lesson-video");
+    if (videoInput.files[0]) {
+      let videoFile = videoInput.files[0];
+      if (encryptFlag) {
+        if (!invoke) throw new Error("التشفير المسبق متاح من تطبيق الإدارة فقط.");
+        const buf = Array.from(new Uint8Array(await videoFile.arrayBuffer()));
+        const encBytes = await invoke("encrypt_buffer_aes256", {
+          data: buf,
+          secretPassphrase: "FUTURE_ADMIN_UPLOAD_KEY",
+        });
+        videoFile = new File([new Uint8Array(encBytes)], videoFile.name + ".enc");
+      }
+      formData.append("video", videoFile);
+    }
+
+    const pdfInput = document.getElementById("lesson-pdf");
+    if (pdfInput.files[0]) formData.append("pdf", pdfInput.files[0]);
+
+    if (lessonId) {
+      await apiFetch(`/admin/lessons/${lessonId}`, { method: "PUT", body: formData });
+      showToast("تم تحديث المحاضرة بنجاح");
+    } else {
+      await apiFetch(`/admin/courses/${courseId}/lessons`, { method: "POST", body: formData });
+      showToast("تمت إضافة المحاضرة بنجاح");
+    }
+
+    resetLessonForm();
     openCourseWorkspace(courseId);
   } catch (err) {
-    showToast(err.message);
+    showToast(err.message || "تعذر حفظ المحاضرة");
+  } finally {
+    submitButton.disabled = false;
+    submitButton.textContent = document.getElementById("lesson-edit-id").value
+      ? "حفظ التعديلات"
+      : "حفظ وإضافة المحاضرة";
   }
 }
 
@@ -663,17 +754,17 @@ async function loadStudents(q = "") {
       return;
     }
     const headerHtml = `<div style="grid-column: 1 / -1; margin-bottom: 4px;">
-      <span class="chip chip-blue">عدد الطلاب المعروضين: ${data.students.length}</span>
+      <span class="chip chip-blue">عدد الطلاب المعروضين: ${num(data.students.length)}</span>
     </div>`;
     container.innerHTML = headerHtml + data.students
       .map(
         (s) => `
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3>${s.full_name}</h3>
-          <span class="chip chip-blue">${s.student_code || ""}</span>
+          <h3>${esc(s.full_name)}</h3>
+          <span class="chip chip-blue">${esc(s.student_code || "")}</span>
         </div>
-        <small style="color:var(--text-secondary)">الهاتف: ${s.phone || "—"} | المستخدم: ${s.username}</small>
+        <small style="color:var(--text-secondary)">الهاتف: ${esc(s.phone || "—")} | المستخدم: ${esc(s.username)}</small>
         <div>
           <strong style="font-size:0.85rem;">المواد المشترك بها:</strong>
           ${s.enrollments.length
@@ -681,23 +772,23 @@ async function loadStudents(q = "") {
               .map(
                 (enr) => `
                 <div class="enrollment-pill" style="margin-top:6px;">
-                  <span>${enr.course_title}</span>
+                  <span>${esc(enr.course_title)}</span>
                   <button type="button" class="btn btn-outline-danger" style="padding:4px 8px; font-size:0.75rem;"
-                    data-action="remove-enrollment" data-id="${s.id}" data-secondary-id="${enr.course_id}">إلغاء اشتراك</button>
+                    data-action="remove-enrollment" data-id="${num(s.id)}" data-secondary-id="${num(enr.course_id)}">إلغاء اشتراك</button>
                 </div>`
               )
               .join("")
             : "<p style='color:var(--text-secondary); font-size:0.82rem;'>لا توجد اشتراكات حالية.</p>"
           }
         </div>
-        <button type="button" class="btn btn-outline-danger" style="margin-top:auto;" data-action="delete-student" data-id="${s.id}">
+        <button type="button" class="btn btn-outline-danger" style="margin-top:auto;" data-action="delete-student" data-id="${num(s.id)}">
           حذف الحساب نهائياً
         </button>
       </div>`
       )
       .join("");
   } catch (err) {
-    container.innerHTML = `<p>${err.message}</p>`;
+    container.innerHTML = `<p>${esc(err.message)}</p>`;
   }
 }
 
@@ -735,23 +826,23 @@ async function loadSupportPanel(q = "") {
         (s) => `
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3>${s.full_name}</h3>
+          <h3>${esc(s.full_name)}</h3>
           <span class="chip ${s.hwid_bound ? "chip-emerald" : "chip-gold"}">
             ${s.hwid_bound ? "مرتبط بجهاز" : "غير مرتبط بجهاز"}
           </span>
         </div>
         <div style="font-size:0.86rem; color:var(--text-secondary);">
-          <div>اسم المستخدم: <strong style="color:#fff">${s.username}</strong></div>
-          <div>رقم الهاتف: <strong style="color:#fff">${s.phone || "—"}</strong></div>
-          <div>البريد: <strong style="color:#fff">${s.email || "—"}</strong></div>
-          <div>الكود: <strong style="color:var(--gold)">${s.student_code || "—"}</strong></div>
-          <div style="word-break:break-all; margin-top:4px;">HWID: <code>${s.hwid ? s.hwid.slice(0, 20) + "..." : "غير مسجل"}</code></div>
+          <div>اسم المستخدم: <strong style="color:#fff">${esc(s.username)}</strong></div>
+          <div>رقم الهاتف: <strong style="color:#fff">${esc(s.phone || "—")}</strong></div>
+          <div>البريد: <strong style="color:#fff">${esc(s.email || "—")}</strong></div>
+          <div>الكود: <strong style="color:var(--gold)">${esc(s.student_code || "—")}</strong></div>
+          <div style="word-break:break-all; margin-top:4px;">HWID: <code>${esc(s.hwid ? s.hwid.slice(0, 20) + "..." : "غير مسجل")}</code></div>
         </div>
         <div style="display:flex; flex-direction:column; gap:8px; margin-top:auto;">
-          <button type="button" class="btn btn-gold" data-action="open-password-modal" data-id="${s.id}" data-student-name="${escapeAttr(s.full_name)}">
+          <button type="button" class="btn btn-gold" data-action="open-password-modal" data-id="${num(s.id)}" data-student-name="${esc(s.full_name)}">
             تعيين كلمة مرور جديدة
           </button>
-          <button type="button" class="btn btn-blue" data-action="reset-hwid" data-id="${s.id}" ${!s.hwid_bound ? "disabled" : ""}>
+          <button type="button" class="btn btn-blue" data-action="reset-hwid" data-id="${num(s.id)}" ${!s.hwid_bound ? "disabled" : ""}>
             فك ارتباط الجهاز (Reset Device ID)
           </button>
         </div>
@@ -759,7 +850,7 @@ async function loadSupportPanel(q = "") {
       )
       .join("");
   } catch (err) {
-    container.innerHTML = `<p>${err.message}</p>`;
+    container.innerHTML = `<p>${esc(err.message)}</p>`;
   }
 }
 
@@ -796,12 +887,7 @@ async function confirmResetPassword() {
 }
 
 function escapeAttr(str) {
-  return String(str || "")
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return esc(str);
 }
 
 function showToast(msg) {
