@@ -8,7 +8,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
-  <meta name="robots" content="noindex, nofollow" />
 </head>
 <body>
   <!-- Admin Login -->
@@ -23,7 +22,7 @@
       <form id="admin-login-form" class="auth-form">
         <div class="form-group">
           <label>اسم المستخدم</label>
-          <input type="text" id="admin-username" value="" required />
+          <input type="text" id="admin-username" placeholder="اسم المستخدم" autocomplete="username" required />
         </div>
         <div class="form-group">
           <label>كلمة المرور</label>
@@ -151,9 +150,11 @@
 
           <!-- Tab 1: Upload Content / Add Links -->
           <div id="course-tab-content" class="course-tab-pane">
-            <div class="panel" style="margin-bottom: 18px;">
-              <h3>إضافة محاضرة جديدة (ملفات أو روابط مباشرة)</h3>
+            <div class="panel lesson-editor-panel" style="margin-bottom: 18px;">
+              <h3 id="lesson-form-heading">إضافة محاضرة جديدة (ملفات أو روابط مباشرة)</h3>
+              <p class="panel-description">أضف تفاصيل المحاضرة ومصادرها، أو عدّل محاضرة موجودة مع الاحتفاظ بملفاتها الحالية.</p>
               <form id="lesson-form" class="lesson-upload-grid">
+                <input type="hidden" id="lesson-edit-id" />
                 <input type="text" id="lesson-title" placeholder="عنوان المحاضرة" required />
                 <input type="number" id="lesson-order" placeholder="الترتيب" value="1" min="1" />
                 <input type="text" id="lesson-desc" placeholder="وصف مختصر (اختياري)" />
@@ -168,11 +169,16 @@
                   أو رفع ملف PDF من الجهاز:
                   <input type="file" id="lesson-pdf" accept="application/pdf" />
                 </label>
+                <small class="form-hint">عند التعديل، اختيار ملف جديد يستبدل الملف الحالي؛ اتركه فارغاً للاحتفاظ به. رابط المشاهدة يُستخدم بدل الملف المرفوع للمشاهدة أونلاين.</small>
                 <label class="checkbox-label">
                   <input type="checkbox" id="lesson-encrypt-upload" />
                   تشفير مسبق قبل الرفع
                 </label>
-                <button type="submit" class="btn btn-blue">حفظ وإضافة المحاضرة</button>
+                <small id="lesson-current-files" class="form-hint hidden"></small>
+                <div class="lesson-form-actions">
+                  <button type="submit" id="lesson-submit-btn" class="btn btn-blue">حفظ وإضافة المحاضرة</button>
+                  <button type="button" id="cancel-lesson-edit" class="btn btn-ghost hidden">إلغاء التعديل</button>
+                </div>
               </form>
             </div>
             <div id="course-lessons-list" class="cards-grid"></div>
@@ -233,7 +239,7 @@
     <div class="modal-content">
       <h3>تعيين كلمة مرور جديدة للطالب</h3>
       <p id="pw-student-label" style="color:var(--gold); margin: 8px 0 14px;"></p>
-      <input type="password" id="new-student-pw" placeholder="كلمة المرور الجديدة (6 أحرف على الأقل)" />
+      <input type="password" id="new-student-pw" placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" />
       <div style="display:flex; gap:10px; margin-top:14px;">
         <button type="button" id="confirm-pw-btn" class="btn btn-gold">حفظ كلمة المرور</button>
         <button type="button" id="cancel-pw-btn" class="btn btn-ghost">إلغاء</button>
@@ -243,6 +249,14 @@
 
   <div id="toast-container" class="toast-container"></div>
   <script src="app.js"></script>
-  <footer class="app-footer">Developed by Ahmed Hafez</footer>
+  <footer class="app-footer">
+    <span class="developer-credit" dir="ltr">
+      <strong>Developed by Ahmed Hafez</strong>
+      <svg class="developer-verified" viewBox="0 0 24 24" role="img" aria-label="موثّق">
+        <circle cx="12" cy="12" r="10" fill="currentColor"></circle>
+        <path d="m7.5 12.2 3 3 6-6.2" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+      </svg>
+    </span>
+  </footer>
 </body>
 </html>
